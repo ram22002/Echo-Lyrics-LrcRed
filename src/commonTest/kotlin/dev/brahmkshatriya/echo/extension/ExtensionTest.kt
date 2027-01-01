@@ -13,7 +13,7 @@ class ExtensionTest {
         id = "echo_lyrics_lrcred"
         packageId = "dev.brahmkshatriya.echo.extension.echo_lyrics_lrcred"
         name = "lrc.red"
-        version = "1.1.1"
+        version = "1.1.2"
         permissions { http("lrc.red") }
     }
 
