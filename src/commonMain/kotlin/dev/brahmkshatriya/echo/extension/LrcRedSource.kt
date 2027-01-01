@@ -37,7 +37,7 @@ internal class LrcRedSource : LyricsSource {
                 Lyrics(
                     id = "lrcred:$isrc",
                     title = candidate.title,
-                    subtitle = candidate.artist + " • lrc.red",
+                    subtitle = candidate.artist + " • Word-synced",
                     content = null,
                     extras = mapOf("isrc" to isrc, "base" to base),
                 )
