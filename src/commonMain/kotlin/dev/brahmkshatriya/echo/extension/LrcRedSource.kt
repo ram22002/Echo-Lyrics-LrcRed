@@ -1,10 +1,8 @@
 package dev.brahmkshatriya.echo.extension
 
-import dev.brahmkshatriya.echo.common.models.Lyrics
-import dev.brahmkshatriya.echo.common.models.Track
-import dev.brahmkshatriya.echo.common.settings.Setting
-import dev.brahmkshatriya.echo.common.settings.SettingTextInput
-import dev.brahmkshatriya.echo.common.settings.Settings
+import dev.brahmkshatriya.echo.models.Lyrics
+import io.ktor.client.HttpClient
+import dev.brahmkshatriya.echo.models.Track
 
 /**
  * lrc.red. Search by free text, then download the song document by ISRC. The document holds a
@@ -14,13 +12,13 @@ internal class LrcRedSource : LyricsSource {
 
     private val throttle = Throttle(300)
 
-    override suspend fun search(track: Track, settings: Settings?): List<Lyrics> {
+    override suspend fun search(http: HttpClient, track: Track, settings: LyricsSettings?): List<Lyrics> {
         val query = track.query()
         if (query.title.isBlank()) return emptyList()
         val base = baseUrl(settings)
         val term = listOf(track.title, query.artist).filter { it.isNotBlank() }.joinToString(" ")
         throttle.await()
-        val body = runCatching { Http.get("$base/search.json?q=" + Http.encode(term)) }.getOrNull()
+        val body = runCatching { Http.get(http, "$base/search.json?q=" + Http.encode(term)) }.getOrNull()
             ?: return emptyList()
         val hits = runCatching { Http.json(body).obj()?.arr("hits").objects() }.getOrNull()
             ?: return emptyList()
@@ -40,18 +38,18 @@ internal class LrcRedSource : LyricsSource {
                     id = "lrcred:$isrc",
                     title = candidate.title,
                     subtitle = candidate.artist + " • lrc.red",
-                    lyrics = null,
+                    content = null,
                     extras = mapOf("isrc" to isrc, "base" to base),
                 )
             }
     }
 
-    override suspend fun load(lyrics: Lyrics, settings: Settings?): Lyrics {
+    override suspend fun load(http: HttpClient, lyrics: Lyrics, settings: LyricsSettings?): Lyrics {
         val isrc = lyrics.extras["isrc"] ?: throw LyricsException("lrc.red candidate is missing its ISRC")
         val base = lyrics.extras["base"] ?: baseUrl(settings)
         throttle.await()
         val body = try {
-            Http.get("$base/s/" + Http.encode(isrc) + ".song.json")
+            Http.get(http, "$base/s/" + Http.encode(isrc) + ".song.json")
         } catch (error: HttpException) {
             if (error.code == 404) throw LyricsException("lrc.red has no document for this ISRC")
             throw error
@@ -60,19 +58,19 @@ internal class LrcRedSource : LyricsSource {
         val ttml = root.str("source")
         if (!ttml.isNullOrBlank()) {
             val lines = Ttml.parse(ttml)
-            if (lines.isNotEmpty()) return lyrics.copy(lyrics = timed(lines, lines.any { it.words.size > 1 }))
+            if (lines.isNotEmpty()) return lyrics.copy(content = timed(lines, lines.any { it.words.size > 1 }))
         }
         val lrc = root.str("lyrics")
         if (!lrc.isNullOrBlank()) {
             val lines = Lrc.parse(lrc)
-            if (lines.isNotEmpty()) return lyrics.copy(lyrics = timed(lines, lines.any { it.words.size > 1 }))
+            if (lines.isNotEmpty()) return lyrics.copy(content = timed(lines, lines.any { it.words.size > 1 }))
             val plainLines = Lrc.parsePlain(lrc)
-            if (plainLines.isNotEmpty()) return lyrics.copy(lyrics = plain(plainLines.joinToString("\n")))
+            if (plainLines.isNotEmpty()) return lyrics.copy(content = plain(plainLines.joinToString("\n")))
         }
         throw LyricsException("lrc.red returned no usable lyrics")
     }
 
-    private fun baseUrl(settings: Settings?): String {
+    private fun baseUrl(settings: LyricsSettings?): String {
         val override = settings?.getString(KEY_ENDPOINT)?.trim().orEmpty()
         return (override.ifEmpty { BASE_URL }).trimEnd('/')
     }
@@ -80,14 +78,5 @@ internal class LrcRedSource : LyricsSource {
     companion object {
         const val KEY_ENDPOINT = "endpoint"
         private const val BASE_URL = "https://lrc.red"
-
-        fun settings(): List<Setting> = listOf(
-            SettingTextInput(
-                title = "API endpoint",
-                key = KEY_ENDPOINT,
-                summary = "Leave blank for https://lrc.red",
-                defaultValue = "",
-            ),
-        )
     }
 }
